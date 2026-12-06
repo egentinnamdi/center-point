@@ -14,7 +14,9 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
+  MessageSquare,
   Receipt,
+  RefreshCw,
   Search,
   Settings,
   ShieldCheck,
@@ -22,6 +24,7 @@ import {
   X,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { AdminLoginView } from "./AdminLoginView"
 import { useAdminStore } from "./AdminStoreProvider"
 
 interface NavItem {
@@ -60,6 +63,12 @@ function getHeaderMeta(pathname: string): {
       title: "Transactions monitor",
     }
   }
+  if (pathname.startsWith("/admin/support")) {
+    return {
+      breadcrumb: "Customer Care",
+      title: "Support chat",
+    }
+  }
   return {
     breadcrumb: "Dashboard",
     title: "Overview",
@@ -69,6 +78,11 @@ function getHeaderMeta(pathname: string): {
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const {
+    admin,
+    authReady,
+    loading,
+    error,
+    verifications,
     pendingQueueCount,
     disputesCount,
     globalSearch,
@@ -77,12 +91,31 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     clearToast,
     showToast,
     auditLog,
+    logout,
+    refreshAll,
   } = useAdminStore()
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [alertsOpen, setAlertsOpen] = useState(false)
 
+  if (!authReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F5F4F1]">
+        <div className="flex items-center gap-3 rounded-2xl bg-white px-5 py-4 text-[14px] font-medium text-[#15193B] shadow-sm">
+          <RefreshCw className="h-4 w-4 animate-spin text-[#FF6B2C]" />
+          Loading Center Point Admin…
+        </div>
+      </div>
+    )
+  }
+
+  if (!admin) {
+    return <AdminLoginView />
+  }
+
   const headerMeta = getHeaderMeta(pathname)
+  const firstIndividualId =
+    verifications.find((v) => v.kind === "individual")?.id ?? ""
 
   const navItems: NavItem[] = [
     {
@@ -117,6 +150,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       match: (p) => p.startsWith("/admin/transactions"),
     },
     {
+      label: "Support chat",
+      href: "/admin/support",
+      icon: MessageSquare,
+      match: (p) => p.startsWith("/admin/support"),
+    },
+    {
       label: "Disputes",
       href: "/admin/transactions?filter=flagged",
       icon: AlertTriangle,
@@ -125,7 +164,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     },
     {
       label: "Limits & tiers",
-      href: "/admin/verifications/kyc/KYC-20871",
+      href: firstIndividualId
+        ? `/admin/verifications/kyc/${firstIndividualId}`
+        : "/admin/verifications",
       icon: BarChart3,
       match: () => false,
     },
@@ -194,7 +235,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                       setAlertsOpen(true)
                     } else {
                       showToast(
-                        "Admin workspace settings are configured via environment policy."
+                        "Connected live to Neon Lakebase Postgres + Object Storage."
                       )
                     }
                   }}
@@ -239,23 +280,24 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <div className="p-3">
         <div className="flex items-center gap-3 rounded-2xl bg-[#262B5E] px-3 py-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FF6B2C] text-[12px] font-medium text-white">
-            FA
+            {admin.initials}
           </div>
           <div className="min-w-0 flex-1">
             <div className="truncate text-[14px] font-medium text-white">
-              Funmi Adeyemi
+              {admin.fullName}
             </div>
             <div className="truncate text-[12px] text-[#A7AAC8]">
-              Compliance officer
+              {admin.roleLabel}
             </div>
           </div>
-          <Link
-            href="/"
-            title="Return to Center Point landing page"
+          <button
+            type="button"
+            onClick={logout}
+            title="Sign out of Center Point Admin"
             className="rounded-lg p-1.5 text-[#A7AAC8] transition-colors hover:bg-[#15193B] hover:text-white"
           >
             <LogOut className="h-4 w-4" />
-          </Link>
+          </button>
         </div>
       </div>
     </div>
@@ -314,6 +356,18 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               />
             </div>
 
+            <button
+              type="button"
+              onClick={() => void refreshAll()}
+              disabled={loading}
+              title="Refresh live data from Neon Postgres"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F5F4F1] text-[#0E1028] transition-colors hover:bg-[#EFEEF3] disabled:opacity-50"
+            >
+              <RefreshCw
+                className={cn("h-[17px] w-[17px]", loading && "animate-spin")}
+              />
+            </button>
+
             <div className="relative">
               <button
                 type="button"
@@ -322,14 +376,16 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 aria-label="Audit log & alerts"
               >
                 <Bell className="h-[18px] w-[18px]" />
-                <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-[#FF6B2C]" />
+                {auditLog.length > 0 ? (
+                  <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-[#FF6B2C]" />
+                ) : null}
               </button>
 
               {alertsOpen ? (
-                <div className="absolute right-0 mt-2 w-[340px] rounded-2xl border border-[#E4E4EA] bg-white p-4 shadow-xl">
+                <div className="absolute right-0 mt-2 w-[360px] rounded-2xl border border-[#E4E4EA] bg-white p-4 shadow-xl">
                   <div className="mb-3 flex items-center justify-between">
                     <span className="text-[14px] font-semibold text-[#15193B]">
-                      Recent compliance audit log
+                      Live compliance audit log ({auditLog.length})
                     </span>
                     <button
                       type="button"
@@ -339,33 +395,55 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                       <X className="h-4 w-4" />
                     </button>
                   </div>
-                  <div className="max-h-[280px] space-y-3 overflow-y-auto">
-                    {auditLog.map((entry) => (
-                      <div
-                        key={entry.id}
-                        className="rounded-xl bg-[#F5F4F1] p-3 text-[12px]"
-                      >
-                        <div className="font-medium text-[#0E1028]">
-                          {entry.action} · {entry.target}
-                        </div>
-                        <div className="mt-0.5 text-[#6B6F8A]">
-                          {entry.note}
-                        </div>
-                        <div className="mt-1 text-[11px] text-[#8A8EB0]">
-                          {entry.actor} · {entry.timestamp}
-                        </div>
+                  <div className="max-h-[300px] space-y-2.5 overflow-y-auto">
+                    {auditLog.length === 0 ? (
+                      <div className="rounded-xl bg-[#F5F4F1] p-3 text-[12px] text-[#6B6F8A]">
+                        No audit entries recorded yet.
                       </div>
-                    ))}
+                    ) : (
+                      auditLog.map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="rounded-xl bg-[#F5F4F1] p-3 text-[12px]"
+                        >
+                          <div className="font-medium text-[#0E1028]">
+                            {entry.action} · {entry.target}
+                          </div>
+                          <div className="mt-0.5 text-[#6B6F8A]">
+                            {entry.note}
+                          </div>
+                          <div className="mt-1 text-[11px] text-[#8A8EB0]">
+                            {entry.actor} · {entry.timestamp}
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               ) : null}
             </div>
 
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#15193B] text-[14px] font-medium text-white">
-              FA
+              {admin.initials}
             </div>
           </div>
         </header>
+
+        {/* Connection Error Banner */}
+        {error ? (
+          <div className="mx-auto mt-4 w-full max-w-[1240px] px-5 lg:px-8">
+            <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#FEECEE] px-4 py-3 text-[13px] font-medium text-[#E5484D]">
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={() => void refreshAll()}
+                className="rounded-lg bg-white px-3 py-1 text-[12px] font-semibold text-[#E5484D] hover:bg-[#FFF5F5]"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {/* Page Body */}
         <main className="mx-auto w-full max-w-[1240px] flex-1 px-5 py-6 lg:px-8 lg:py-7">

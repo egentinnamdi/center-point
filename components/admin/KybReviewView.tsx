@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState } from "react"
+import React, { useEffect, useState } from "react"
 import Link from "next/link"
 import {
   AlertTriangle,
@@ -12,7 +12,12 @@ import {
 } from "lucide-react"
 import { useAdminStore } from "@/components/admin/AdminStoreProvider"
 import { StatusPill } from "@/components/admin/StatusPill"
-import type { DecisionAction, KybDocumentItem } from "@/lib/admin/types"
+import { fetchVerificationDetail } from "@/lib/admin/admin-service"
+import type {
+  DecisionAction,
+  KybDocumentItem,
+  VerificationApplication,
+} from "@/lib/admin/types"
 
 export function KybReviewView({ id }: { id: string }) {
   const {
@@ -20,27 +25,106 @@ export function KybReviewView({ id }: { id: string }) {
     decideApplication,
     escalateToMlro,
     toggleDocumentVerified,
+    showToast,
   } = useAdminStore()
 
-  const app =
-    verifications.find((v) => v.id === id && v.kind === "business") ??
-    verifications.find((v) => v.id === "KYB-00412") ??
-    verifications[0]
-
-  // Default selected matches Figma ADM-04 ("Request more information")
-  const [decision, setDecision] = useState<DecisionAction>("resubmit")
-  const [note, setNote] = useState(app.auditNote)
+  const cached = verifications.find((v) => v.id === id && v.kind === "business")
+  const [detailApp, setDetailApp] = useState<VerificationApplication | null>(
+    cached ?? null
+  )
+  const [loadingDetail, setLoadingDetail] = useState(!cached)
+  const [decision, setDecision] = useState<DecisionAction>("approve")
+  const [note, setNote] = useState(cached?.auditNote ?? "")
   const [submitting, setSubmitting] = useState(false)
   const [previewDoc, setPreviewDoc] = useState<KybDocumentItem | null>(null)
 
+  useEffect(() => {
+    let active = true
+    async function load() {
+      setLoadingDetail(true)
+      try {
+        const { application } = await fetchVerificationDetail(id)
+        if (!active) return
+        setDetailApp(application)
+        setNote(application.auditNote ?? "")
+      } catch {
+        // Fallback to cached row
+      } finally {
+        if (active) setLoadingDetail(false)
+      }
+    }
+    void load()
+    return () => {
+      active = false
+    }
+  }, [id])
+
+  const app = detailApp ?? cached
+
+  if (loadingDetail && !app) {
+    return (
+      <div className="rounded-[20px] bg-white p-8 text-[14px] text-[#6B6F8A]">
+        Loading Business KYB application…
+      </div>
+    )
+  }
+
+  if (!app) {
+    return (
+      <div className="space-y-4 rounded-[20px] bg-white p-8">
+        <h2 className="text-[20px] font-semibold text-[#15193B]">
+          Business application not found
+        </h2>
+        <Link
+          href="/admin/verifications"
+          className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#15193B] px-4 text-[14px] font-medium text-white"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to queue
+        </Link>
+      </div>
+    )
+  }
+
   const handleConfirm = async () => {
     setSubmitting(true)
-    await decideApplication({
-      id: app.id,
-      action: decision,
-      note,
-    })
-    setSubmitting(false)
+    try {
+      await decideApplication({
+        id: app.id,
+        action: decision,
+        note,
+      })
+      const refreshed = await fetchVerificationDetail(app.id)
+      setDetailApp(refreshed.application)
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not save decision.")
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleEscalate = async () => {
+    setSubmitting(true)
+    try {
+      await escalateToMlro(app.id, note)
+      const refreshed = await fetchVerificationDetail(app.id)
+      setDetailApp(refreshed.application)
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Escalation failed.")
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleToggleDoc = async (docId: string) => {
+    try {
+      await toggleDocumentVerified(app.id, docId)
+      const refreshed = await fetchVerificationDetail(app.id)
+      setDetailApp(refreshed.application)
+      setPreviewDoc(null)
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to update document.")
+    }
   }
 
   const companyRows: { label: string; value: string; highlight?: boolean }[] = [
@@ -51,14 +135,11 @@ export function KybReviewView({ id }: { id: string }) {
       value: app.cacStatus ?? "Active (CAC API)",
       highlight: true,
     },
-    { label: "Incorporated", value: app.incorporatedDate ?? "08 Feb 2021" },
-    { label: "TIN", value: app.tin ?? "24561987-0001" },
-    { label: "Industry", value: app.industry ?? "Retail & e-commerce" },
-    {
-      label: "Address",
-      value: app.address ?? "14 Admiralty Way, Lekki Ph 1, Lagos",
-    },
-    { label: "Volume", value: app.monthlyVolume ?? "₦1m – ₦10m / month" },
+    { label: "Incorporated", value: app.incorporatedDate ?? "—" },
+    { label: "TIN", value: app.tin ?? "—" },
+    { label: "Industry", value: app.industry ?? "—" },
+    { label: "Address", value: app.address ?? "—" },
+    { label: "Volume", value: app.monthlyVolume ?? "—" },
     { label: "Account no.", value: app.accountNumber },
   ]
 
@@ -67,7 +148,9 @@ export function KybReviewView({ id }: { id: string }) {
       ? { label: "Approved · Active", tone: "success" as const }
       : app.status === "Rejected"
         ? { label: "Rejected", tone: "danger" as const }
-        : { label: "PND · Restricted", tone: "warning" as const }
+        : app.status === "Flagged"
+          ? { label: "Escalated · MLRO", tone: "danger" as const }
+          : { label: "PND · Restricted", tone: "warning" as const }
 
   return (
     <div className="space-y-6">
@@ -90,7 +173,7 @@ export function KybReviewView({ id }: { id: string }) {
             </h2>
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <StatusPill label={statusBadge.label} tone={statusBadge.tone} />
-              <StatusPill label="Business · LTD" tone="info" />
+              <StatusPill label="Business · KYB" tone="info" />
               <span className="text-[12px] font-medium text-[#6B6F8A]">
                 Application {app.referenceCode} · submitted {app.submittedAt}
               </span>
@@ -101,7 +184,7 @@ export function KybReviewView({ id }: { id: string }) {
         <div className="text-left sm:text-right">
           <div className="text-[12px] font-medium text-[#6B6F8A]">SLA</div>
           <div className="text-[22px] font-semibold text-[#E5484D]">
-            {app.id === "KYB-00412" ? "26h overdue" : app.slaLabel}
+            {app.slaLabel}
           </div>
         </div>
       </div>
@@ -269,7 +352,7 @@ export function KybReviewView({ id }: { id: string }) {
               rows={4}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              className="mt-2 w-full rounded-xl border border-[#E4E4EA] bg-white p-3 text-[13px] leading-5 text-[#6B6F8A] focus:border-[#FF6B2C] focus:text-[#0E1028] focus:outline-none"
+              className="mt-2 w-full rounded-xl border border-[#E4E4EA] bg-white p-3 text-[13px] leading-5 text-[#0E1028] focus:border-[#FF6B2C] focus:outline-none"
             />
           </div>
 
@@ -277,16 +360,17 @@ export function KybReviewView({ id }: { id: string }) {
             <button
               type="button"
               disabled={submitting}
-              onClick={handleConfirm}
+              onClick={() => void handleConfirm()}
               className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#FF6B2C] px-4 text-[14px] font-medium text-white transition-colors hover:bg-[#ea5d21] disabled:opacity-60"
             >
               <Check className="h-4 w-4" />
-              {submitting ? "Saving..." : "Confirm decision"}
+              {submitting ? "Saving to Neon…" : "Confirm decision"}
             </button>
             <button
               type="button"
-              onClick={() => escalateToMlro(app.id, note)}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#E4E4EA] bg-white px-4 text-[14px] font-medium text-[#15193B] transition-colors hover:bg-[#F5F4F1]"
+              disabled={submitting}
+              onClick={() => void handleEscalate()}
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#E4E4EA] bg-white px-4 text-[14px] font-medium text-[#15193B] transition-colors hover:bg-[#F5F4F1] disabled:opacity-60"
             >
               <AlertTriangle className="h-4 w-4" />
               Escalate to MLRO
@@ -320,11 +404,11 @@ export function KybReviewView({ id }: { id: string }) {
             <div className="mt-5 flex h-56 flex-col items-center justify-center rounded-2xl border border-dashed border-[#E4E4EA] bg-[#F5F4F1] p-6 text-center">
               <FileText className="h-10 w-10 text-[#6B6F8A]" />
               <p className="mt-3 text-[14px] font-medium text-[#15193B]">
-                Document preview placeholder
+                {previewDoc.title}
               </p>
               <p className="mt-1 text-[12px] text-[#6B6F8A]">
-                Signed S3/GCS document stream binds here when backend KYC
-                storage is wired.
+                Review verification status below — updates persist directly to
+                Neon Postgres and the audit log.
               </p>
             </div>
 
@@ -338,10 +422,7 @@ export function KybReviewView({ id }: { id: string }) {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  toggleDocumentVerified(app.id, previewDoc.id)
-                  setPreviewDoc(null)
-                }}
+                onClick={() => void handleToggleDoc(previewDoc.id)}
                 className="h-10 rounded-xl bg-[#15193B] px-4 text-[14px] font-medium text-white hover:bg-[#262B5E]"
               >
                 {previewDoc.status === "Verified"

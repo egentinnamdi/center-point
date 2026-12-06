@@ -1,17 +1,20 @@
 "use client"
 
-import React, { useState } from "react"
+import React, { useEffect, useState } from "react"
 import Link from "next/link"
 import {
   AlertTriangle,
   ArrowLeft,
   Check,
   ChevronDown,
+  Maximize2,
   UserRound,
+  X,
 } from "lucide-react"
 import { useAdminStore } from "@/components/admin/AdminStoreProvider"
 import { StatusPill } from "@/components/admin/StatusPill"
-import type { DecisionAction } from "@/lib/admin/types"
+import { fetchVerificationDetail } from "@/lib/admin/admin-service"
+import type { DecisionAction, VerificationApplication } from "@/lib/admin/types"
 
 const TIER_OPTIONS = [
   "Tier 1 · ₦50k/day",
@@ -20,48 +23,133 @@ const TIER_OPTIONS = [
 ]
 
 export function KycReviewView({ id }: { id: string }) {
-  const { verifications, decideApplication, escalateToMlro } = useAdminStore()
+  const { verifications, decideApplication, escalateToMlro, showToast } =
+    useAdminStore()
 
-  const app =
-    verifications.find((v) => v.id === id && v.kind === "individual") ??
-    verifications.find((v) => v.id === "KYC-20871") ??
-    verifications[0]
-
+  const cached = verifications.find((v) => v.id === id && v.kind === "individual")
+  const [detailApp, setDetailApp] = useState<VerificationApplication | null>(
+    cached ?? null
+  )
+  const [loadingDetail, setLoadingDetail] = useState(!cached)
   const [decision, setDecision] = useState<DecisionAction>("approve")
-  const [tier, setTier] = useState(app.assignedTier ?? "Tier 2 · ₦200k/day")
-  const [note, setNote] = useState(app.auditNote)
+  const [tier, setTier] = useState(
+    cached?.assignedTier ?? "Tier 2 · ₦200k/day"
+  )
+  const [note, setNote] = useState(cached?.auditNote ?? "")
   const [submitting, setSubmitting] = useState(false)
+  const [zoomSelfie, setZoomSelfie] = useState(false)
+
+  // Always hydrate fresh detail (including a fresh presigned Neon Object Storage selfie URL)
+  useEffect(() => {
+    let active = true
+    async function load() {
+      setLoadingDetail(true)
+      try {
+        const { application } = await fetchVerificationDetail(id)
+        if (!active) return
+        setDetailApp(application)
+        setTier(application.assignedTier ?? "Tier 2 · ₦200k/day")
+        setNote(application.auditNote ?? "")
+      } catch {
+        // Fallback to cached list row if available
+      } finally {
+        if (active) setLoadingDetail(false)
+      }
+    }
+    void load()
+    return () => {
+      active = false
+    }
+  }, [id])
+
+  const app = detailApp ?? cached
+
+  if (loadingDetail && !app) {
+    return (
+      <div className="rounded-[20px] bg-white p-8 text-[14px] text-[#6B6F8A]">
+        Loading applicant KYC record and biometric selfie…
+      </div>
+    )
+  }
+
+  if (!app) {
+    return (
+      <div className="space-y-4 rounded-[20px] bg-white p-8">
+        <h2 className="text-[20px] font-semibold text-[#15193B]">
+          Application not found
+        </h2>
+        <p className="text-[14px] text-[#6B6F8A]">
+          This KYC application may have been removed or the ID is invalid.
+        </p>
+        <Link
+          href="/admin/verifications"
+          className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#15193B] px-4 text-[14px] font-medium text-white"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to queue
+        </Link>
+      </div>
+    )
+  }
 
   const handleConfirm = async () => {
     setSubmitting(true)
-    await decideApplication({
-      id: app.id,
-      action: decision,
-      assignedTier: tier,
-      note,
-    })
-    setSubmitting(false)
+    try {
+      await decideApplication({
+        id: app.id,
+        action: decision,
+        assignedTier: tier,
+        note,
+      })
+      const refreshed = await fetchVerificationDetail(app.id)
+      setDetailApp(refreshed.application)
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Could not save decision."
+      )
+    } finally {
+      setSubmitting(false)
+    }
   }
+
+  const handleEscalate = async () => {
+    setSubmitting(true)
+    try {
+      await escalateToMlro(app.id, note)
+      const refreshed = await fetchVerificationDetail(app.id)
+      setDetailApp(refreshed.application)
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Escalation failed.")
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const idLabel = app.idType ? app.idType.toUpperCase() : "NIN / BVN"
 
   const detailRows: [string, string][] = [
     ["Full name", app.fullName ?? app.applicantName],
     ["Phone", app.phone ?? app.identifierSubtext],
-    ["Email", app.email ?? "applicant@centerpoint.ng"],
-    ["Date of birth", app.dob ?? "14 Mar 1996"],
-    ["NIN", app.ninMasked ?? "1234 •••• 901"],
-    ["Address", app.address ?? "12 Bode Thomas St, Surulere, Lagos"],
-    ["Device", app.device ?? "iPhone 13 · iOS 18"],
-    ["IP / location", app.ipLocation ?? "102.89.x.x · Lagos"],
-    ["Account no.", app.accountNumber],
-    ["Balance", app.balanceLabel ?? "₦25,000.00 (PND)"],
+    ["Email", app.email ?? "Not provided"],
+    ["Date of birth", app.dob ?? "Not provided"],
+    [idLabel, app.ninMasked ?? "Not submitted"],
+    ["Address", app.address ?? "Nigeria"],
+    ["Device", app.device ?? "Center Point Mobile App"],
+    ["IP / location", app.ipLocation ?? "Nigeria"],
+    ["Account no.", `${app.accountNumber} · 9PSB`],
+    ["Balance", app.balanceLabel ?? "₦0.00 (PND)"],
   ]
 
   const statusBadge =
     app.status === "Approved"
       ? { label: "Approved · Active", tone: "success" as const }
       : app.status === "Rejected"
-        ? { label: "Rejected", tone: "danger" as const }
-        : { label: "PND · Restricted", tone: "warning" as const }
+        ? { label: "Rejected · Closed", tone: "danger" as const }
+        : app.status === "Resubmitted"
+          ? { label: "Action needed", tone: "info" as const }
+          : app.status === "Flagged"
+            ? { label: "Escalated · MLRO", tone: "danger" as const }
+            : { label: "PND · Restricted", tone: "warning" as const }
 
   return (
     <div className="space-y-6">
@@ -97,10 +185,10 @@ export function KycReviewView({ id }: { id: string }) {
 
         <div className="text-left sm:text-right">
           <div className="text-[12px] font-medium text-[#6B6F8A]">
-            SLA remaining
+            SLA status
           </div>
           <div className="text-[22px] font-semibold text-[#B7791F]">
-            {app.id === "KYC-20871" ? "1h 52m" : app.slaLabel}
+            {app.slaLabel}
           </div>
         </div>
       </div>
@@ -127,7 +215,7 @@ export function KycReviewView({ id }: { id: string }) {
           </dl>
         </section>
 
-        {/* Center: Identity Match + Automated Checks */}
+        {/* Center: Identity Match + Live Neon Object Storage Selfie + Automated Checks */}
         <div className="space-y-5">
           <section className="rounded-[20px] bg-white p-6">
             <h3 className="text-[18px] font-semibold text-[#0E1028]">
@@ -139,21 +227,42 @@ export function KycReviewView({ id }: { id: string }) {
                   <UserRound className="h-14 w-14 stroke-[1.5]" />
                 </div>
                 <div className="mt-2.5 text-[14px] font-medium text-[#0E1028]">
-                  NIN photo
+                  {idLabel} photo
                 </div>
                 <div className="text-[12px] text-[#6B6F8A]">
-                  NIMC record · 2019
+                  {app.idType === "bvn" ? "NIBSS record" : "NIMC record"}
                 </div>
               </div>
               <div>
-                <div className="flex aspect-[4/4.3] items-center justify-center rounded-2xl bg-[#EFEEF3] text-[#8A8EB0]">
-                  <UserRound className="h-14 w-14 stroke-[1.5]" />
+                <div className="group relative flex aspect-[4/4.3] items-center justify-center overflow-hidden rounded-2xl bg-[#EFEEF3] text-[#8A8EB0]">
+                  {app.selfiePreviewUrl ? (
+                    <>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={app.selfiePreviewUrl}
+                        alt={`${app.applicantName} live selfie`}
+                        className="h-full w-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setZoomSelfie(true)}
+                        title="Enlarge selfie"
+                        className="absolute right-2 top-2 rounded-lg bg-[#15193B]/75 p-1.5 text-white opacity-90 transition-opacity hover:opacity-100"
+                      >
+                        <Maximize2 className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  ) : (
+                    <UserRound className="h-14 w-14 stroke-[1.5]" />
+                  )}
                 </div>
                 <div className="mt-2.5 text-[14px] font-medium text-[#0E1028]">
                   Live selfie
                 </div>
                 <div className="text-[12px] text-[#6B6F8A]">
-                  Captured 09:12 · liveness passed
+                  {app.selfiePreviewUrl
+                    ? `Stored in Neon Object Storage${app.selfieCapturedAt ? ` · ${app.selfieCapturedAt}` : ""}`
+                    : "No selfie uploaded yet"}
                 </div>
               </div>
             </div>
@@ -162,15 +271,26 @@ export function KycReviewView({ id }: { id: string }) {
               <div className="flex items-center gap-2.5">
                 <span className="text-[14px] text-[#6B6F8A]">Face match</span>
                 <span className="text-[26px] font-bold leading-none text-[#12A150]">
-                  {app.faceMatchScore ?? 98}%
+                  {app.faceMatchScore !== null ? `${app.faceMatchScore}%` : "—"}
                 </span>
-                <StatusPill label="Strong match" tone="success" />
+                {app.faceMatchScore !== null ? (
+                  <StatusPill
+                    label={
+                      app.faceMatchScore >= 85 ? "Strong match" : "Review match"
+                    }
+                    tone={app.faceMatchScore >= 85 ? "success" : "warning"}
+                  />
+                ) : null}
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-[14px] text-[#6B6F8A]">Liveness</span>
                 <StatusPill
-                  label={app.livenessScore ?? "Passed · 0.97"}
-                  tone="success"
+                  label={app.livenessScore ?? "Pending"}
+                  tone={
+                    app.livenessScore?.startsWith("Passed")
+                      ? "success"
+                      : "warning"
+                  }
                 />
               </div>
             </div>
@@ -226,7 +346,7 @@ export function KycReviewView({ id }: { id: string }) {
               activeBorder="border-[#12A150] bg-[#F2FBF5]"
               activeDot="bg-[#12A150]"
               title="Approve & lift PND"
-              subtitle="Unlocks transfers, bills and airtime"
+              subtitle="Unlocks transfers, bills and airtime immediately"
               onClick={() => setDecision("approve")}
             />
             <DecisionRadioCard
@@ -234,7 +354,7 @@ export function KycReviewView({ id }: { id: string }) {
               activeBorder="border-[#FF6B2C] bg-[#FFF8F4]"
               activeDot="bg-[#FF6B2C]"
               title="Request resubmission"
-              subtitle="Customer gets a push + SMS with the reason"
+              subtitle="Shows your note in the app so the user retakes KYC"
               onClick={() => setDecision("resubmit")}
             />
             <DecisionRadioCard
@@ -242,7 +362,7 @@ export function KycReviewView({ id }: { id: string }) {
               activeBorder="border-[#E5484D] bg-[#FFF5F5]"
               activeDot="bg-[#E5484D]"
               title="Reject application"
-              subtitle="Account closed; funds returned to sender"
+              subtitle="Closes account and revokes active mobile sessions"
               onClick={() => setDecision("reject")}
             />
           </div>
@@ -280,7 +400,8 @@ export function KycReviewView({ id }: { id: string }) {
               rows={4}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              className="mt-2 w-full rounded-xl border border-[#E4E4EA] bg-white p-3 text-[13px] leading-5 text-[#6B6F8A] focus:border-[#FF6B2C] focus:text-[#0E1028] focus:outline-none"
+              placeholder="Add compliance note or resubmission instructions…"
+              className="mt-2 w-full rounded-xl border border-[#E4E4EA] bg-white p-3 text-[13px] leading-5 text-[#0E1028] placeholder:text-[#8A8EB0] focus:border-[#FF6B2C] focus:outline-none"
             />
           </div>
 
@@ -289,16 +410,17 @@ export function KycReviewView({ id }: { id: string }) {
             <button
               type="button"
               disabled={submitting}
-              onClick={handleConfirm}
+              onClick={() => void handleConfirm()}
               className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#FF6B2C] px-4 text-[14px] font-medium text-white transition-colors hover:bg-[#ea5d21] disabled:opacity-60"
             >
               <Check className="h-4 w-4" />
-              {submitting ? "Saving..." : "Confirm decision"}
+              {submitting ? "Saving to Neon…" : "Confirm decision"}
             </button>
             <button
               type="button"
-              onClick={() => escalateToMlro(app.id, note)}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#E4E4EA] bg-white px-4 text-[14px] font-medium text-[#15193B] transition-colors hover:bg-[#F5F4F1]"
+              disabled={submitting}
+              onClick={() => void handleEscalate()}
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#E4E4EA] bg-white px-4 text-[14px] font-medium text-[#15193B] transition-colors hover:bg-[#F5F4F1] disabled:opacity-60"
             >
               <AlertTriangle className="h-4 w-4" />
               Escalate to MLRO
@@ -306,6 +428,33 @@ export function KycReviewView({ id }: { id: string }) {
           </div>
         </section>
       </div>
+
+      {/* Selfie Lightbox */}
+      {zoomSelfie && app.selfiePreviewUrl ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0E1028]/75 p-4"
+          onClick={() => setZoomSelfie(false)}
+        >
+          <div
+            className="relative max-h-[85vh] max-w-lg overflow-hidden rounded-3xl bg-white p-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setZoomSelfie(false)}
+              className="absolute right-5 top-5 rounded-full bg-[#15193B]/80 p-2 text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={app.selfiePreviewUrl}
+              alt={`${app.applicantName} full selfie`}
+              className="max-h-[78vh] w-full rounded-2xl object-contain"
+            />
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

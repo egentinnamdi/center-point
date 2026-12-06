@@ -33,11 +33,13 @@ function txStatusTone(status: string): Tone {
 
 export default function AdminOverviewPage() {
   const {
+    admin,
+    kpis,
     verifications,
     transactions,
     pendingQueueCount,
     globalSearch,
-    showToast,
+    exportTransactionsCsv,
   } = useAdminStore()
 
   const [range, setRange] = useState<"14d" | "7d">("14d")
@@ -47,21 +49,27 @@ export default function AdminOverviewPage() {
     range === "14d" ? TRANSFER_VOLUME_14D : TRANSFER_VOLUME_14D.slice(-7)
 
   const q = globalSearch.trim().toLowerCase()
+  const firstName = admin?.fullName.split(" ")[0] ?? "Officer"
 
-  const queuePreview = [
-    verifications.find((v) => v.id === "KYC-20871"),
-    verifications.find((v) => v.id === "KYB-00412"),
-    verifications.find((v) => v.id === "KYC-20868"),
-    verifications.find((v) => v.id === "KYB-00415"),
-  ].filter((v): v is NonNullable<typeof v> => Boolean(v))
+  const todayDateLabel = new Date().toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  })
 
-  const overviewTxs = [
-    transactions.find((t) => t.reference === "CP-2610-8812-4471"),
-    transactions.find((t) => t.reference === "CP-2610-8812-4462"),
-    transactions.find((t) => t.reference === "CP-2610-8812-4470"),
-    transactions.find((t) => t.reference === "CP-2610-8812-4459"),
-  ]
-    .filter((t): t is NonNullable<typeof t> => Boolean(t))
+  // Show newest pending/recent applications right at the top (so fresh mobile sign-ups appear immediately!)
+  const queuePreview = verifications
+    .filter(
+      (v) =>
+        !q ||
+        v.applicantName.toLowerCase().includes(q) ||
+        v.identifierSubtext.toLowerCase().includes(q) ||
+        v.referenceCode.toLowerCase().includes(q)
+    )
+    .slice(0, 5)
+
+  const overviewTxs = transactions
     .filter(
       (t) =>
         !q ||
@@ -69,6 +77,7 @@ export default function AdminOverviewPage() {
         t.accountNumber.toLowerCase().includes(q) ||
         t.reference.toLowerCase().includes(q)
     )
+    .slice(0, 5)
 
   return (
     <div className="space-y-6">
@@ -76,20 +85,16 @@ export default function AdminOverviewPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-[28px] font-bold leading-9 tracking-[-0.02em] text-[#15193B]">
-            Good afternoon, Funmi
+            Welcome back, {firstName}
           </h2>
           <p className="mt-1 text-[15px] text-[#6B6F8A]">
-            Here’s what’s happening on Center Point today — Monday, 26 October
-            2026.
+            Live compliance & operations telemetry for Center Point —{" "}
+            {todayDateLabel}.
           </p>
         </div>
         <button
           type="button"
-          onClick={() =>
-            showToast(
-              "Daily operations report (26 Oct 2026) exported as PDF & CSV."
-            )
-          }
+          onClick={() => void exportTransactionsCsv()}
           className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-[#E4E4EA] bg-white px-4 text-[14px] font-medium text-[#15193B] transition-colors hover:bg-[#F5F4F1]"
         >
           <Download className="h-4 w-4" />
@@ -97,7 +102,7 @@ export default function AdminOverviewPage() {
         </button>
       </div>
 
-      {/* 4 KPI Cards */}
+      {/* 4 Live KPI Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-[20px] bg-white p-5">
           <div className="flex items-center gap-3">
@@ -107,12 +112,12 @@ export default function AdminOverviewPage() {
             <span className="text-[14px] text-[#6B6F8A]">Total customers</span>
           </div>
           <div className="mt-4 text-[28px] font-bold leading-9 tracking-[-0.02em] text-[#15193B]">
-            48,215
+            {kpis.totalCustomers.toLocaleString()}
           </div>
           <div className="mt-3 flex items-center gap-2">
-            <StatusPill label="+312" tone="success" />
+            <StatusPill label="Live Postgres" tone="success" />
             <span className="text-[12px] font-medium text-[#6B6F8A]">
-              vs yesterday
+              registered users
             </span>
           </div>
         </div>
@@ -133,9 +138,12 @@ export default function AdminOverviewPage() {
             {pendingQueueCount}
           </div>
           <div className="mt-3 flex items-center gap-2">
-            <StatusPill label="8 over SLA" tone="warning" />
+            <StatusPill
+              label={`${kpis.overSlaCount} over SLA`}
+              tone={kpis.overSlaCount > 0 ? "warning" : "success"}
+            />
             <span className="text-[12px] font-medium text-[#6B6F8A]">
-              vs yesterday
+              awaiting PND lift
             </span>
           </div>
         </Link>
@@ -153,12 +161,15 @@ export default function AdminOverviewPage() {
             </span>
           </div>
           <div className="mt-4 text-[28px] font-bold leading-9 tracking-[-0.02em] text-[#15193B]">
-            ₦184.2m
+            {kpis.transferVolumeTodayFormatted}
           </div>
           <div className="mt-3 flex items-center gap-2">
-            <StatusPill label="+12.4%" tone="success" />
+            <StatusPill
+              label={`${kpis.transactionsTodayCount} txns`}
+              tone="info"
+            />
             <span className="text-[12px] font-medium text-[#6B6F8A]">
-              vs yesterday
+              NIP & VTU ledger
             </span>
           </div>
         </Link>
@@ -171,18 +182,21 @@ export default function AdminOverviewPage() {
             <span className="text-[14px] text-[#6B6F8A]">Success rate</span>
           </div>
           <div className="mt-4 text-[28px] font-bold leading-9 tracking-[-0.02em] text-[#15193B]">
-            99.2%
+            {kpis.successRatePercent}%
           </div>
           <div className="mt-3 flex items-center gap-2">
-            <StatusPill label="+0.3%" tone="success" />
+            <StatusPill
+              label={`${kpis.flaggedCount} flagged`}
+              tone={kpis.flaggedCount > 0 ? "warning" : "success"}
+            />
             <span className="text-[12px] font-medium text-[#6B6F8A]">
-              vs yesterday
+              held for review
             </span>
           </div>
         </div>
       </div>
 
-      {/* Middle 2-Column Row: Volume Chart + Verification Queue Preview */}
+      {/* Middle 2-Column Row: Volume Chart + Live Verification Queue Preview */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.75fr_1fr]">
         {/* Transfer Volume Chart */}
         <section className="rounded-[20px] bg-white p-6">
@@ -193,8 +207,8 @@ export default function AdminOverviewPage() {
               </h3>
               <p className="mt-0.5 text-[12px] font-medium text-[#6B6F8A]">
                 {range === "14d"
-                  ? "13 – 26 Oct 2026 · ₦2.14bn total"
-                  : "20 – 26 Oct 2026 · ₦1.25bn total"}
+                  ? "Last 14 days · NIP settlement trend"
+                  : "Last 7 days · NIP settlement trend"}
               </p>
             </div>
             <button
@@ -242,7 +256,7 @@ export default function AdminOverviewPage() {
           </div>
         </section>
 
-        {/* Compact Verification Queue */}
+        {/* Live Verification Queue */}
         <section className="rounded-[20px] bg-white p-6">
           <div className="flex items-center justify-between">
             <h3 className="text-[18px] font-semibold text-[#0E1028]">
@@ -257,52 +271,59 @@ export default function AdminOverviewPage() {
           </div>
 
           <div className="mt-4 divide-y divide-[#EFEEF3]">
-            {queuePreview.map((app) => {
-              const href =
-                app.kind === "business"
-                  ? `/admin/verifications/kyb/${app.id}`
-                  : `/admin/verifications/kyc/${app.id}`
-              return (
-                <Link
-                  key={app.id}
-                  href={href}
-                  className="flex items-center gap-3 py-3.5 transition-colors hover:bg-[#F5F4F1]/60 -mx-2 rounded-xl px-2"
-                >
-                  <div
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[12px] font-medium text-[#15193B]"
-                    style={{ backgroundColor: app.avatarBg }}
+            {queuePreview.length === 0 ? (
+              <div className="py-8 text-center text-[13px] text-[#6B6F8A]">
+                No applications in the queue yet. New mobile sign-ups appear
+                here automatically.
+              </div>
+            ) : (
+              queuePreview.map((app) => {
+                const href =
+                  app.kind === "business"
+                    ? `/admin/verifications/kyb/${app.id}`
+                    : `/admin/verifications/kyc/${app.id}`
+                return (
+                  <Link
+                    key={app.id}
+                    href={href}
+                    className="-mx-2 flex items-center gap-3 rounded-xl px-2 py-3.5 transition-colors hover:bg-[#F5F4F1]/60"
                   >
-                    {app.initials}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[14px] font-medium text-[#0E1028]">
-                      {app.applicantName}
+                    <div
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[12px] font-medium text-[#15193B]"
+                      style={{ backgroundColor: app.avatarBg }}
+                    >
+                      {app.initials}
                     </div>
-                    <div className="truncate text-[12px] font-medium text-[#6B6F8A]">
-                      {app.kind === "individual"
-                        ? `Individual · ${app.idCheckLabel.includes("BVN") ? "BVN" : "NIN + selfie"}`
-                        : "Business"}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[14px] font-medium text-[#0E1028]">
+                        {app.applicantName}
+                      </div>
+                      <div className="truncate text-[12px] font-medium text-[#6B6F8A]">
+                        {app.kind === "individual"
+                          ? `Individual · ${app.idCheckLabel}`
+                          : "Business · KYB"}
+                      </div>
                     </div>
-                  </div>
-                  <StatusPill
-                    label={
-                      app.status === "Approved"
-                        ? "Approved"
-                        : app.status === "Rejected"
-                          ? "Rejected"
-                          : app.slaLabel
-                    }
-                    tone={
-                      app.status === "Approved"
-                        ? "success"
-                        : app.status === "Rejected"
-                          ? "danger"
-                          : app.slaTone
-                    }
-                  />
-                </Link>
-              )
-            })}
+                    <StatusPill
+                      label={
+                        app.status === "Approved"
+                          ? "Approved"
+                          : app.status === "Rejected"
+                            ? "Rejected"
+                            : app.slaLabel
+                      }
+                      tone={
+                        app.status === "Approved"
+                          ? "success"
+                          : app.status === "Rejected"
+                            ? "danger"
+                            : app.slaTone
+                      }
+                    />
+                  </Link>
+                )
+              })
+            )}
           </div>
         </section>
       </div>
@@ -358,11 +379,7 @@ export default function AdminOverviewPage() {
                   <td className="py-3.5 pr-4 font-medium text-[#0E1028]">
                     {tx.amountFormatted}
                   </td>
-                  <td className="py-3.5 pr-4 text-[#0E1028]">
-                    {tx.channel.replace(" · ", " (").includes("(")
-                      ? `${tx.channel.replace(" · ", " (")})`
-                      : tx.channel}
-                  </td>
+                  <td className="py-3.5 pr-4 text-[#0E1028]">{tx.channel}</td>
                   <td className="py-3.5 pr-4">
                     <StatusPill
                       label={tx.status}

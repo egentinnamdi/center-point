@@ -2,13 +2,15 @@
 
 import React, { useMemo, useState } from "react"
 import Link from "next/link"
-import { ChevronDown, SlidersHorizontal } from "lucide-react"
+import { ChevronDown, RefreshCw, SlidersHorizontal } from "lucide-react"
 import { useAdminStore } from "@/components/admin/AdminStoreProvider"
 import { StatusPill } from "@/components/admin/StatusPill"
 import type { ApplicationStatus, Tone } from "@/lib/admin/types"
 
 export type QueueTab = "all" | "individuals" | "businesses" | "resubmitted"
-type SortMode = "oldest" | "sla" | "face"
+type SortMode = "newest" | "sla" | "face"
+
+const PAGE_SIZE = 10
 
 function statusTone(status: ApplicationStatus): Tone {
   switch (status) {
@@ -30,18 +32,19 @@ export function VerificationQueueView({
 }: {
   initialTab?: QueueTab
 }) {
-  const { verifications, pendingQueueCount, globalSearch, showToast } =
+  const { verifications, counts, loading, globalSearch, refreshAll } =
     useAdminStore()
   const [activeTab, setActiveTab] = useState<QueueTab>(initialTab)
-  const [sortMode, setSortMode] = useState<SortMode>("oldest")
+  const [sortMode, setSortMode] = useState<SortMode>("newest")
   const [onlyFlagged, setOnlyFlagged] = useState(false)
+  const [page, setPage] = useState(1)
 
   const filtered = useMemo(() => {
     const q = globalSearch.trim().toLowerCase()
     const list = verifications.filter((app) => {
       if (activeTab === "individuals" && app.kind !== "individual") return false
       if (activeTab === "businesses" && app.kind !== "business") return false
-      if (activeTab === "resubmitted" && app.typeLabel !== "Resubmitted")
+      if (activeTab === "resubmitted" && app.status !== "Resubmitted")
         return false
       if (onlyFlagged && app.status !== "Flagged" && app.slaTone !== "danger") {
         return false
@@ -50,6 +53,8 @@ export function VerificationQueueView({
       return (
         app.applicantName.toLowerCase().includes(q) ||
         app.identifierSubtext.toLowerCase().includes(q) ||
+        app.referenceCode.toLowerCase().includes(q) ||
+        app.accountNumber.toLowerCase().includes(q) ||
         app.id.toLowerCase().includes(q)
       )
     })
@@ -65,30 +70,48 @@ export function VerificationQueueView({
     return list
   }, [activeTab, globalSearch, onlyFlagged, sortMode, verifications])
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const safePage = Math.min(page, totalPages)
+  const pageItems = filtered.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE
+  )
+
   const tabs: { id: QueueTab; label: string }[] = [
-    { id: "all", label: `All (${pendingQueueCount})` },
-    { id: "individuals", label: "Individuals (17)" },
-    { id: "businesses", label: "Businesses (6)" },
-    { id: "resubmitted", label: "Resubmitted (3)" },
+    { id: "all", label: `All (${counts.total})` },
+    { id: "individuals", label: `Individuals (${counts.individuals})` },
+    { id: "businesses", label: `Businesses (${counts.businesses})` },
+    { id: "resubmitted", label: `Action needed (${counts.resubmitted})` },
   ]
 
   const sortLabel =
-    sortMode === "oldest"
-      ? "Sort: Oldest first"
+    sortMode === "newest"
+      ? "Sort: Newest first"
       : sortMode === "sla"
         ? "Sort: SLA urgent"
         : "Sort: Highest match"
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-[28px] font-bold leading-9 tracking-[-0.02em] text-[#15193B]">
-          KYC / KYB applications
-        </h2>
-        <p className="mt-1 text-[15px] text-[#6B6F8A]">
-          Accounts stay on Post-No-Debit (PND) until approved here. SLA:
-          individuals 24h, businesses 48h.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-[28px] font-bold leading-9 tracking-[-0.02em] text-[#15193B]">
+            KYC / KYB applications
+          </h2>
+          <p className="mt-1 text-[15px] text-[#6B6F8A]">
+            Accounts stay on Post-No-Debit (PND) until approved here. SLA:
+            individuals 24h, businesses 48h.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void refreshAll()}
+          disabled={loading}
+          className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E4E4EA] bg-white px-4 text-[14px] font-medium text-[#15193B] hover:bg-[#F5F4F1] disabled:opacity-60"
+        >
+          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+          Sync queue
+        </button>
       </div>
 
       {/* Controls Bar */}
@@ -100,7 +123,10 @@ export function VerificationQueueView({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  setActiveTab(tab.id)
+                  setPage(1)
+                }}
                 className={
                   active
                     ? "rounded-[10px] bg-white px-4 py-2 text-[14px] font-medium text-[#15193B] shadow-xs"
@@ -116,7 +142,10 @@ export function VerificationQueueView({
         <div className="flex items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setOnlyFlagged((v) => !v)}
+            onClick={() => {
+              setOnlyFlagged((v) => !v)
+              setPage(1)
+            }}
             className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-[14px] font-medium transition-colors ${
               onlyFlagged
                 ? "border-[#FF6B2C] bg-[#FFF8F4] text-[#FF6B2C]"
@@ -131,7 +160,7 @@ export function VerificationQueueView({
             type="button"
             onClick={() =>
               setSortMode((m) =>
-                m === "oldest" ? "sla" : m === "sla" ? "face" : "oldest"
+                m === "newest" ? "sla" : m === "sla" ? "face" : "newest"
               )
             }
             className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E4E4EA] bg-white px-3.5 text-[14px] font-medium text-[#0E1028] hover:bg-[#F5F4F1]"
@@ -159,85 +188,99 @@ export function VerificationQueueView({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EFEEF3] text-[14px]">
-              {filtered.map((app) => {
-                const reviewHref =
-                  app.kind === "business"
-                    ? `/admin/verifications/kyb/${app.id}`
-                    : `/admin/verifications/kyc/${app.id}`
-                const isHighlightRow = app.id === "KYC-20871"
-                const faceColor =
-                  app.faceMatchScore === null
-                    ? "text-[#0E1028]"
-                    : app.faceMatchScore >= 90
-                      ? "font-medium text-[#12A150]"
-                      : app.faceMatchScore >= 80
-                        ? "font-medium text-[#B7791F]"
-                        : "font-medium text-[#E5484D]"
-
-                return (
-                  <tr
-                    key={app.id}
-                    className={
-                      isHighlightRow
-                        ? "bg-[#FFF8F4] hover:bg-[#FFF4EC]"
-                        : "hover:bg-[#F5F4F1]/50"
-                    }
+              {pageItems.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="px-6 py-12 text-center text-[14px] text-[#6B6F8A]"
                   >
-                    <td className="py-3.5 pl-6 pr-4">
-                      <div className="flex items-center gap-3">
-                        <div
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[12px] font-medium text-[#15193B]"
-                          style={{ backgroundColor: app.avatarBg }}
+                    No matching KYC/KYB applications found.
+                  </td>
+                </tr>
+              ) : (
+                pageItems.map((app) => {
+                  const reviewHref =
+                    app.kind === "business"
+                      ? `/admin/verifications/kyb/${app.id}`
+                      : `/admin/verifications/kyc/${app.id}`
+                  const isPendingIndividual =
+                    app.kind === "individual" &&
+                    app.status !== "Approved" &&
+                    app.status !== "Rejected"
+                  const faceColor =
+                    app.faceMatchScore === null
+                      ? "text-[#0E1028]"
+                      : app.faceMatchScore >= 90
+                        ? "font-medium text-[#12A150]"
+                        : app.faceMatchScore >= 80
+                          ? "font-medium text-[#B7791F]"
+                          : "font-medium text-[#E5484D]"
+
+                  return (
+                    <tr
+                      key={app.id}
+                      className={
+                        isPendingIndividual
+                          ? "bg-[#FFF8F4] hover:bg-[#FFF4EC]"
+                          : "hover:bg-[#F5F4F1]/50"
+                      }
+                    >
+                      <td className="py-3.5 pl-6 pr-4">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[12px] font-medium text-[#15193B]"
+                            style={{ backgroundColor: app.avatarBg }}
+                          >
+                            {app.initials}
+                          </div>
+                          <div>
+                            <div className="font-medium text-[#0E1028]">
+                              {app.applicantName}
+                            </div>
+                            <div className="text-[12px] text-[#6B6F8A]">
+                              {app.identifierSubtext} · {app.accountNumber}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3.5 pr-4 text-[#0E1028]">
+                        {app.typeLabel}
+                      </td>
+                      <td className="py-3.5 pr-4 text-[#0E1028]">
+                        {app.submittedAt}
+                      </td>
+                      <td className="py-3.5 pr-4">
+                        <StatusPill
+                          label={app.idCheckLabel}
+                          tone={app.idCheckTone}
+                        />
+                      </td>
+                      <td className={`py-3.5 pr-4 ${faceColor}`}>
+                        {app.faceMatchScore !== null
+                          ? `${app.faceMatchScore}%`
+                          : "—"}
+                      </td>
+                      <td className="py-3.5 pr-4">
+                        <StatusPill label={app.slaLabel} tone={app.slaTone} />
+                      </td>
+                      <td className="py-3.5 pr-4">
+                        <StatusPill
+                          label={app.status}
+                          tone={statusTone(app.status)}
+                        />
+                      </td>
+                      <td className="py-3.5 pl-2 pr-6 text-right">
+                        <Link
+                          href={reviewHref}
+                          className="inline-flex h-9 items-center justify-center rounded-[10px] bg-[#15193B] px-4 text-[14px] font-medium text-white transition-colors hover:bg-[#262B5E]"
                         >
-                          {app.initials}
-                        </div>
-                        <div>
-                          <div className="font-medium text-[#0E1028]">
-                            {app.applicantName}
-                          </div>
-                          <div className="text-[12px] text-[#6B6F8A]">
-                            {app.identifierSubtext}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3.5 pr-4 text-[#0E1028]">
-                      {app.typeLabel}
-                    </td>
-                    <td className="py-3.5 pr-4 text-[#0E1028]">
-                      {app.submittedAt}
-                    </td>
-                    <td className="py-3.5 pr-4">
-                      <StatusPill
-                        label={app.idCheckLabel}
-                        tone={app.idCheckTone}
-                      />
-                    </td>
-                    <td className={`py-3.5 pr-4 ${faceColor}`}>
-                      {app.faceMatchScore !== null
-                        ? `${app.faceMatchScore}%`
-                        : "—"}
-                    </td>
-                    <td className="py-3.5 pr-4">
-                      <StatusPill label={app.slaLabel} tone={app.slaTone} />
-                    </td>
-                    <td className="py-3.5 pr-4">
-                      <StatusPill
-                        label={app.status}
-                        tone={statusTone(app.status)}
-                      />
-                    </td>
-                    <td className="py-3.5 pl-2 pr-6 text-right">
-                      <Link
-                        href={reviewHref}
-                        className="inline-flex h-9 items-center justify-center rounded-[10px] bg-[#15193B] px-4 text-[14px] font-medium text-white transition-colors hover:bg-[#262B5E]"
-                      >
-                        Review
-                      </Link>
-                    </td>
-                  </tr>
-                )
-              })}
+                          Review
+                        </Link>
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -246,24 +289,25 @@ export function VerificationQueueView({
       {/* Pagination Footer */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-[14px] text-[#6B6F8A]">
-          Showing 1–{filtered.length} of {pendingQueueCount} applications
+          Showing{" "}
+          {filtered.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1}–
+          {Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length}{" "}
+          applications ({counts.pending} pending review)
         </p>
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => showToast("Already on page 1 of applications.")}
-            className="h-10 rounded-xl border border-[#E4E4EA] bg-white px-4 text-[14px] font-medium text-[#0E1028] hover:bg-[#F5F4F1]"
+            disabled={safePage <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            className="h-10 rounded-xl border border-[#E4E4EA] bg-white px-4 text-[14px] font-medium text-[#0E1028] hover:bg-[#F5F4F1] disabled:opacity-40"
           >
             Previous
           </button>
           <button
             type="button"
-            onClick={() =>
-              showToast(
-                "Additional queue pages load from GET /v1/admin/verifications?page=2 once backend is connected."
-              )
-            }
-            className="h-10 rounded-xl bg-[#15193B] px-5 text-[14px] font-medium text-white hover:bg-[#262B5E]"
+            disabled={safePage >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            className="h-10 rounded-xl bg-[#15193B] px-5 text-[14px] font-medium text-white hover:bg-[#262B5E] disabled:opacity-40"
           >
             Next
           </button>

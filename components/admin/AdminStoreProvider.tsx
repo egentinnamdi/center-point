@@ -4,25 +4,61 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from "react"
 import {
-  INITIAL_ADMIN_TRANSACTIONS,
-  INITIAL_VERIFICATIONS,
-} from "@/lib/admin/mock-data"
-import {
-  releaseHeldTransactionStub,
-  submitVerificationDecisionStub,
+  AdminApiError,
+  downloadTransactionsCsvFile,
+  escalateVerification,
+  fetchAdminMe,
+  fetchAdminOverview,
+  freezeHeldTransaction,
+  getStoredAdminToken,
+  loginAdmin,
+  releaseHeldTransaction as releaseHeldTransactionApi,
+  setStoredAdminToken,
+  submitVerificationDecision,
+  toggleKybDocument,
 } from "@/lib/admin/admin-service"
 import type {
+  AdminKpis,
+  AdminProfile,
   AdminTransactionItem,
+  AdminVerificationCounts,
   AuditLogEntry,
   DecisionAction,
   VerificationApplication,
 } from "@/lib/admin/types"
 
+const DEFAULT_KPIS: AdminKpis = {
+  totalCustomers: 0,
+  pendingVerifications: 0,
+  overSlaCount: 0,
+  transferVolumeTodayFormatted: "₦0.00",
+  successRatePercent: 100,
+  flaggedCount: 0,
+  transactionsTodayCount: 0,
+  failedOrReversedCount: 0,
+}
+
+const DEFAULT_COUNTS: AdminVerificationCounts = {
+  total: 0,
+  pending: 0,
+  individuals: 0,
+  businesses: 0,
+  resubmitted: 0,
+  overSla: 0,
+}
+
 interface AdminStoreValue {
+  admin: AdminProfile | null
+  authReady: boolean
+  loading: boolean
+  error: string | null
+  kpis: AdminKpis
+  counts: AdminVerificationCounts
   verifications: VerificationApplication[]
   transactions: AdminTransactionItem[]
   auditLog: AuditLogEntry[]
@@ -33,16 +69,23 @@ interface AdminStoreValue {
   toastMessage: string | null
   showToast: (message: string) => void
   clearToast: () => void
+  login: (email: string, password: string) => Promise<void>
+  logout: () => void
+  refreshAll: () => Promise<void>
   decideApplication: (params: {
     id: string
     action: DecisionAction
     assignedTier?: string
     note: string
   }) => Promise<void>
-  escalateToMlro: (id: string, note: string) => void
-  toggleDocumentVerified: (applicationId: string, docId: string) => void
+  escalateToMlro: (id: string, note: string) => Promise<void>
+  toggleDocumentVerified: (
+    applicationId: string,
+    docId: string
+  ) => Promise<void>
   releaseHeldTransaction: (reference: string) => Promise<void>
-  flagOrFreezeTransaction: (reference: string) => void
+  flagOrFreezeTransaction: (reference: string) => Promise<void>
+  exportTransactionsCsv: () => Promise<void>
 }
 
 const AdminStoreContext = createContext<AdminStoreValue | null>(null)
@@ -52,22 +95,18 @@ export function AdminStoreProvider({
 }: {
   children: React.ReactNode
 }) {
+  const [admin, setAdmin] = useState<AdminProfile | null>(null)
+  const [authReady, setAuthReady] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const [kpis, setKpis] = useState<AdminKpis>(DEFAULT_KPIS)
+  const [counts, setCounts] = useState<AdminVerificationCounts>(DEFAULT_COUNTS)
   const [verifications, setVerifications] = useState<VerificationApplication[]>(
-    INITIAL_VERIFICATIONS
+    []
   )
-  const [transactions, setTransactions] = useState<AdminTransactionItem[]>(
-    INITIAL_ADMIN_TRANSACTIONS
-  )
-  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([
-    {
-      id: "aud_1",
-      actor: "Funmi Adeyemi",
-      action: "Opened review",
-      target: "Okafor Ventures Ltd (#KYB-00412)",
-      note: "MEMART share split 60/40 matches Form CAC 2/7.",
-      timestamp: "26 Oct 2026, 2:10 PM",
-    },
-  ])
+  const [transactions, setTransactions] = useState<AdminTransactionItem[]>([])
+  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([])
   const [globalSearch, setGlobalSearch] = useState("")
   const [toastMessage, setToastMessage] = useState<string | null>(null)
 
@@ -79,17 +118,76 @@ export function AdminStoreProvider({
     setToastMessage(null)
   }, [])
 
-  // Baseline 23 matches Figma count (`15` additional queued items beyond the 8 shown on page 1)
-  const decidedDelta = useMemo(
-    () =>
-      verifications.filter(
-        (v) => v.status === "Approved" || v.status === "Rejected"
-      ).length,
-    [verifications]
-  )
-  const pendingQueueCount = Math.max(0, 23 - decidedDelta)
+  const refreshAll = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const data = await fetchAdminOverview()
+      setKpis(data.kpis)
+      setCounts(data.counts)
+      setVerifications(data.verifications)
+      setTransactions(data.transactions)
+      setAuditLog(data.auditLogs)
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        setStoredAdminToken(null)
+        setAdmin(null)
+      }
+      setError(
+        err instanceof Error ? err.message : "Failed to load admin data."
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
-  const disputesCount = 4
+  // Bootstrap existing admin session on mount
+  useEffect(() => {
+    let active = true
+    async function bootstrap() {
+      const token = getStoredAdminToken()
+      if (!token) {
+        if (active) setAuthReady(true)
+        return
+      }
+      try {
+        const { admin: me } = await fetchAdminMe()
+        if (!active) return
+        setAdmin(me)
+        await refreshAll()
+      } catch {
+        setStoredAdminToken(null)
+        if (active) setAdmin(null)
+      } finally {
+        if (active) setAuthReady(true)
+      }
+    }
+    void bootstrap()
+    return () => {
+      active = false
+    }
+  }, [refreshAll])
+
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const { admin: loggedIn } = await loginAdmin({ email, password })
+      setAdmin(loggedIn)
+      await refreshAll()
+      showToast(`Signed in as ${loggedIn.fullName}.`)
+    },
+    [refreshAll, showToast]
+  )
+
+  const logout = useCallback(() => {
+    setStoredAdminToken(null)
+    setAdmin(null)
+    setVerifications([])
+    setTransactions([])
+    setAuditLog([])
+    setKpis(DEFAULT_KPIS)
+    setCounts(DEFAULT_COUNTS)
+    showToast("Signed out of Center Point Admin.")
+  }, [showToast])
 
   const decideApplication = useCallback(
     async ({
@@ -103,19 +201,17 @@ export function AdminStoreProvider({
       assignedTier?: string
       note: string
     }) => {
-      await submitVerificationDecisionStub({
+      const { application } = await submitVerificationDecision({
         applicationId: id,
         action,
         assignedTier,
         note,
       })
 
-      const nextStatus =
-        action === "approve"
-          ? "Approved"
-          : action === "reject"
-            ? "Rejected"
-            : "Resubmitted"
+      setVerifications((prev) =>
+        prev.map((app) => (app.id === application.id ? application : app))
+      )
+      await refreshAll()
 
       const actionLabel =
         action === "approve"
@@ -123,169 +219,128 @@ export function AdminStoreProvider({
           : action === "reject"
             ? "Rejected application"
             : "Requested resubmission"
-
-      setVerifications((prev) =>
-        prev.map((app) =>
-          app.id === id
-            ? {
-                ...app,
-                status: nextStatus,
-                assignedTier: assignedTier ?? app.assignedTier,
-                auditNote: note,
-              }
-            : app
-        )
-      )
-
-      const targetApp = verifications.find((a) => a.id === id)
-      setAuditLog((prev) => [
-        {
-          id: `aud_${Date.now()}`,
-          actor: "Funmi Adeyemi",
-          action: actionLabel,
-          target: targetApp
-            ? `${targetApp.applicantName} (${targetApp.referenceCode})`
-            : id,
-          note,
-          timestamp: "26 Oct 2026, Just now",
-        },
-        ...prev,
-      ])
-
       showToast(
-        `${actionLabel} for ${targetApp?.applicantName ?? id} — saved to audit log.`
+        `${actionLabel} for ${application.applicantName} — saved to Neon Postgres & audit log.`
       )
     },
-    [showToast, verifications]
+    [refreshAll, showToast]
   )
 
   const escalateToMlro = useCallback(
-    (id: string, note: string) => {
-      const targetApp = verifications.find((a) => a.id === id)
+    async (id: string, note: string) => {
+      const { application } = await escalateVerification({
+        applicationId: id,
+        note,
+      })
       setVerifications((prev) =>
-        prev.map((app) =>
-          app.id === id
-            ? { ...app, status: "Flagged", auditNote: note }
-            : app
-        )
+        prev.map((app) => (app.id === application.id ? application : app))
       )
-      setAuditLog((prev) => [
-        {
-          id: `aud_mlro_${Date.now()}`,
-          actor: "Funmi Adeyemi",
-          action: "Escalated to MLRO",
-          target: targetApp
-            ? `${targetApp.applicantName} (${targetApp.referenceCode})`
-            : id,
-          note,
-          timestamp: "26 Oct 2026, Just now",
-        },
-        ...prev,
-      ])
+      await refreshAll()
       showToast(
-        `Escalated ${targetApp?.applicantName ?? id} to MLRO with compliance note.`
+        `Escalated ${application.applicantName} to MLRO and saved compliance note.`
       )
     },
-    [showToast, verifications]
+    [refreshAll, showToast]
   )
 
   const toggleDocumentVerified = useCallback(
-    (applicationId: string, docId: string) => {
+    async (applicationId: string, docId: string) => {
+      const { application } = await toggleKybDocument({ applicationId, docId })
       setVerifications((prev) =>
-        prev.map((app) => {
-          if (app.id !== applicationId || !app.documents) return app
-          return {
-            ...app,
-            documents: app.documents.map((doc) =>
-              doc.id === docId
-                ? {
-                    ...doc,
-                    status:
-                      doc.status === "Verified" ? "To review" : "Verified",
-                  }
-                : doc
-            ),
-          }
-        })
+        prev.map((app) => (app.id === application.id ? application : app))
       )
-      showToast("Document review status updated.")
+      await refreshAll()
+      showToast("KYB document status persisted to Postgres.")
     },
-    [showToast]
+    [refreshAll, showToast]
   )
 
   const releaseHeldTransaction = useCallback(
     async (reference: string) => {
-      await releaseHeldTransactionStub(reference)
+      const { transaction } = await releaseHeldTransactionApi(reference)
       setTransactions((prev) =>
-        prev.map((tx) =>
-          tx.reference === reference
-            ? {
-                ...tx,
-                status: "Successful",
-                riskLabel: "Cleared by officer",
-                riskTone: "success",
-                isFlagged: false,
-              }
-            : tx
-        )
+        prev.map((tx) => (tx.reference === reference ? transaction : tx))
       )
+      await refreshAll()
       showToast(`Hold released for ${reference} — dispatched via NIP.`)
     },
-    [showToast]
+    [refreshAll, showToast]
   )
 
   const flagOrFreezeTransaction = useCallback(
-    (reference: string) => {
+    async (reference: string) => {
+      const { transaction } = await freezeHeldTransaction(reference)
       setTransactions((prev) =>
-        prev.map((tx) =>
-          tx.reference === reference
-            ? {
-                ...tx,
-                status: "Reversed",
-                riskLabel: "Frozen · escalated",
-                riskTone: "danger",
-                isFlagged: true,
-              }
-            : tx
-        )
+        prev.map((tx) => (tx.reference === reference ? transaction : tx))
       )
+      await refreshAll()
       showToast(`Transaction ${reference} reversed and escalated to Fraud Ops.`)
     },
-    [showToast]
+    [refreshAll, showToast]
   )
+
+  const exportTransactionsCsv = useCallback(async () => {
+    try {
+      await downloadTransactionsCsvFile()
+      showToast("Downloaded live transactions CSV from Neon Postgres.")
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Could not export CSV right now."
+      )
+    }
+  }, [showToast])
 
   const value = useMemo<AdminStoreValue>(
     () => ({
+      admin,
+      authReady,
+      loading,
+      error,
+      kpis,
+      counts,
       verifications,
       transactions,
       auditLog,
       globalSearch,
       setGlobalSearch,
-      pendingQueueCount,
-      disputesCount,
+      pendingQueueCount: counts.pending,
+      disputesCount: kpis.flaggedCount,
       toastMessage,
       showToast,
       clearToast,
+      login,
+      logout,
+      refreshAll,
       decideApplication,
       escalateToMlro,
       toggleDocumentVerified,
       releaseHeldTransaction,
       flagOrFreezeTransaction,
+      exportTransactionsCsv,
     }),
     [
+      admin,
+      authReady,
+      loading,
+      error,
+      kpis,
+      counts,
       verifications,
       transactions,
       auditLog,
       globalSearch,
-      pendingQueueCount,
       toastMessage,
       showToast,
       clearToast,
+      login,
+      logout,
+      refreshAll,
       decideApplication,
       escalateToMlro,
       toggleDocumentVerified,
       releaseHeldTransaction,
       flagOrFreezeTransaction,
+      exportTransactionsCsv,
     ]
   )
 

@@ -12,6 +12,36 @@ export type DecisionAction = "approve" | "resubmit" | "reject"
 
 export type Tone = "success" | "warning" | "danger" | "info" | "neutral"
 
+export interface AdminProfile {
+  id: string
+  email: string
+  fullName: string
+  initials: string
+  role: "compliance_officer" | "mlro" | "super_admin"
+  roleLabel: string
+  lastLoginAt?: string | null
+}
+
+export interface AdminKpis {
+  totalCustomers: number
+  pendingVerifications: number
+  overSlaCount: number
+  transferVolumeTodayFormatted: string
+  successRatePercent: number
+  flaggedCount: number
+  transactionsTodayCount: number
+  failedOrReversedCount: number
+}
+
+export interface AdminVerificationCounts {
+  total: number
+  pending: number
+  individuals: number
+  businesses: number
+  resubmitted: number
+  overSla: number
+}
+
 export interface KycCheckItem {
   id: string
   label: string
@@ -47,6 +77,7 @@ export interface VerificationApplication {
   identifierSubtext: string
   typeLabel: "Individual" | "Business" | "Resubmitted"
   submittedAt: string
+  submittedIso?: string
   idCheckLabel: string
   idCheckTone: Tone
   faceMatchScore: number | null
@@ -54,6 +85,7 @@ export interface VerificationApplication {
   slaTone: Tone
   slaUrgencyHours: number
   status: ApplicationStatus
+  pndActive?: boolean
   assignedTier?: string
   auditNote: string
   // Individual KYC details (ADM-03)
@@ -61,6 +93,7 @@ export interface VerificationApplication {
   phone?: string
   email?: string
   dob?: string
+  idType?: "nin" | "bvn" | null
   ninMasked?: string
   address?: string
   device?: string
@@ -68,6 +101,9 @@ export interface VerificationApplication {
   accountNumber: string
   balanceLabel?: string
   livenessScore?: string
+  selfieObjectKey?: string | null
+  selfiePreviewUrl?: string | null
+  selfieCapturedAt?: string | null
   automatedChecks?: KycCheckItem[]
   // Business KYB details (ADM-04)
   rcNumber?: string
@@ -97,12 +133,14 @@ export interface AdminTransactionItem {
   accountNumber: string
   type: string
   category: AdminTxCategory
+  amountKobo?: number
   amountFormatted: string
   channel: string
   status: AdminTxStatus
   riskLabel: string
   riskTone: "success" | "warning" | "danger"
   timeLabel: string
+  createdIso?: string
   isFlagged: boolean
 }
 
@@ -121,4 +159,37 @@ export interface AuditLogEntry {
   target: string
   note: string
   timestamp: string
+}
+
+export type SupportConversationStatus = "open" | "pending_user" | "resolved"
+export type SupportSenderType = "user" | "admin" | "system"
+
+export interface SupportMessageItem {
+  id: string
+  conversationId: string
+  senderType: SupportSenderType
+  senderName: string
+  body: string
+  createdAt: string
+}
+
+export interface AdminSupportConversation {
+  id: string
+  userId: string
+  subject: string
+  status: SupportConversationStatus
+  lastMessagePreview: string
+  lastMessageAt: string
+  unreadByUser: number
+  unreadByAdmin: number
+  createdAt: string
+  customerName: string
+  customerInitials: string
+  customerPhone: string
+  customerEmail: string | null
+  accountType: "individual" | "business"
+  accountNumber: string
+  pndActive: boolean
+  kycStatus: string
+  assignedAdminName: string | null
 }

@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useMemo, useState } from "react"
-import { ChevronDown, Download, ShieldAlert, X } from "lucide-react"
+import { Download, RefreshCw, ShieldAlert, X } from "lucide-react"
 import { useAdminStore } from "@/components/admin/AdminStoreProvider"
 import { StatusPill } from "@/components/admin/StatusPill"
 import type { AdminTransactionItem, Tone } from "@/lib/admin/types"
@@ -28,17 +28,21 @@ export function TransactionsMonitorView({
   initialFilter?: TxFilter
 }) {
   const {
+    kpis,
     transactions,
+    loading,
     globalSearch,
-    showToast,
+    refreshAll,
     releaseHeldTransaction,
     flagOrFreezeTransaction,
+    exportTransactionsCsv,
   } = useAdminStore()
 
   const [filter, setFilter] = useState<TxFilter>(initialFilter)
   const [selectedTx, setSelectedTx] = useState<AdminTransactionItem | null>(
     null
   )
+  const [mutating, setMutating] = useState(false)
 
   const filtered = useMemo(() => {
     const q = globalSearch.trim().toLowerCase()
@@ -47,7 +51,8 @@ export function TransactionsMonitorView({
       if (filter === "bills" && tx.category !== "bills") return false
       if (filter === "airtime_data" && tx.category !== "airtime_data")
         return false
-      if (filter === "flagged" && !tx.isFlagged) return false
+      if (filter === "flagged" && !tx.isFlagged && tx.status !== "Held")
+        return false
       if (!q) return true
       return (
         tx.reference.toLowerCase().includes(q) ||
@@ -58,19 +63,12 @@ export function TransactionsMonitorView({
     })
   }, [filter, globalSearch, transactions])
 
-  const flaggedCount = useMemo(
-    () =>
-      4 +
-      transactions.filter((t) => t.status === "Held" || t.isFlagged).length,
-    [transactions]
-  )
-
   const pills: { id: TxFilter; label: string }[] = [
     { id: "all", label: "All" },
     { id: "transfers", label: "Transfers" },
     { id: "bills", label: "Bills" },
     { id: "airtime_data", label: "Airtime & data" },
-    { id: "flagged", label: "Flagged" },
+    { id: "flagged", label: `Flagged (${kpis.flaggedCount})` },
   ]
 
   return (
@@ -85,48 +83,56 @@ export function TransactionsMonitorView({
         </p>
       </div>
 
-      {/* 4 Summary KPI Cards */}
+      {/* 4 Live Summary KPI Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-[20px] bg-white p-5">
-          <div className="text-[14px] text-[#6B6F8A]">Transactions today</div>
+          <div className="text-[14px] text-[#6B6F8A]">Transactions logged</div>
           <div className="mt-2 text-[24px] font-bold text-[#15193B]">
-            12,904
+            {kpis.transactionsTodayCount.toLocaleString()}
           </div>
           <div className="mt-2.5">
-            <StatusPill label="+8.1%" tone="success" />
+            <StatusPill label="Live ledger" tone="success" />
           </div>
         </div>
 
         <div className="rounded-[20px] bg-white p-5">
-          <div className="text-[14px] text-[#6B6F8A]">Value today</div>
+          <div className="text-[14px] text-[#6B6F8A]">Total value</div>
           <div className="mt-2 text-[24px] font-bold text-[#15193B]">
-            ₦184.2m
+            {kpis.transferVolumeTodayFormatted}
           </div>
           <div className="mt-2.5">
-            <StatusPill label="+12.4%" tone="success" />
+            <StatusPill label={`${kpis.successRatePercent}% ok`} tone="success" />
           </div>
         </div>
 
         <div className="rounded-[20px] bg-white p-5">
           <div className="text-[14px] text-[#6B6F8A]">Failed / reversed</div>
-          <div className="mt-2 text-[24px] font-bold text-[#15193B]">41</div>
+          <div className="mt-2 text-[24px] font-bold text-[#15193B]">
+            {kpis.failedOrReversedCount}
+          </div>
           <div className="mt-2.5">
-            <StatusPill label="0.3%" tone="warning" />
+            <StatusPill
+              label={kpis.failedOrReversedCount > 0 ? "Reviewed" : "Zero"}
+              tone={kpis.failedOrReversedCount > 0 ? "warning" : "success"}
+            />
           </div>
         </div>
 
         <div className="rounded-[20px] bg-white p-5">
           <div className="text-[14px] text-[#6B6F8A]">Flagged for review</div>
           <div className="mt-2 text-[24px] font-bold text-[#15193B]">
-            {flaggedCount}
+            {kpis.flaggedCount}
           </div>
           <div className="mt-2.5">
-            <StatusPill label="Needs action" tone="danger" />
+            <StatusPill
+              label={kpis.flaggedCount > 0 ? "Needs action" : "All clear"}
+              tone={kpis.flaggedCount > 0 ? "danger" : "success"}
+            />
           </div>
         </div>
       </div>
 
-      {/* Filter Pills + Date & Export */}
+      {/* Filter Pills + Refresh & Export */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {pills.map((pill) => {
@@ -151,20 +157,17 @@ export function TransactionsMonitorView({
         <div className="flex items-center gap-2.5">
           <button
             type="button"
-            onClick={() => showToast("Showing live ledger for 26 Oct 2026.")}
-            className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E4E4EA] bg-white px-3.5 text-[14px] font-medium text-[#0E1028] hover:bg-[#F5F4F1]"
+            disabled={loading}
+            onClick={() => void refreshAll()}
+            className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E4E4EA] bg-white px-3.5 text-[14px] font-medium text-[#0E1028] hover:bg-[#F5F4F1] disabled:opacity-60"
           >
-            26 Oct 2026
-            <ChevronDown className="h-4 w-4 text-[#6B6F8A]" />
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            Refresh
           </button>
 
           <button
             type="button"
-            onClick={() =>
-              showToast(
-                `Exported ${filtered.length} transactions to centerpoint_tx_26_oct_2026.csv.`
-              )
-            }
+            onClick={() => void exportTransactionsCsv()}
             className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E4E4EA] bg-white px-4 text-[14px] font-medium text-[#15193B] hover:bg-[#F5F4F1]"
           >
             <Download className="h-4 w-4" />
@@ -314,22 +317,34 @@ export function TransactionsMonitorView({
               <div className="mt-5 flex items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => {
-                    flagOrFreezeTransaction(selectedTx.reference)
-                    setSelectedTx(null)
+                  disabled={mutating}
+                  onClick={async () => {
+                    setMutating(true)
+                    try {
+                      await flagOrFreezeTransaction(selectedTx.reference)
+                      setSelectedTx(null)
+                    } finally {
+                      setMutating(false)
+                    }
                   }}
-                  className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-[#E4E4EA] text-[14px] font-medium text-[#E5484D] hover:bg-[#FFF5F5]"
+                  className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-[#E4E4EA] text-[14px] font-medium text-[#E5484D] hover:bg-[#FFF5F5] disabled:opacity-60"
                 >
                   <ShieldAlert className="h-4 w-4" />
                   Reverse & freeze
                 </button>
                 <button
                   type="button"
+                  disabled={mutating}
                   onClick={async () => {
-                    await releaseHeldTransaction(selectedTx.reference)
-                    setSelectedTx(null)
+                    setMutating(true)
+                    try {
+                      await releaseHeldTransaction(selectedTx.reference)
+                      setSelectedTx(null)
+                    } finally {
+                      setMutating(false)
+                    }
                   }}
-                  className="inline-flex h-11 flex-1 items-center justify-center rounded-xl bg-[#12A150] text-[14px] font-medium text-white hover:bg-[#0f8b44]"
+                  className="inline-flex h-11 flex-1 items-center justify-center rounded-xl bg-[#12A150] text-[14px] font-medium text-white hover:bg-[#0f8b44] disabled:opacity-60"
                 >
                   Release hold
                 </button>
