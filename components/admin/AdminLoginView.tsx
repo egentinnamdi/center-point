@@ -72,7 +72,7 @@ export function AdminLoginView() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@centerpoint.ng"
+                placeholder="admin@thecenterpointapp.com"
                 className="h-11 w-full rounded-xl border border-[#E4E4EA] bg-white pl-10 pr-4 text-[14px] text-[#0E1028] focus:border-[#FF6B2C] focus:outline-none focus:ring-2 focus:ring-[#FF6B2C]/20"
               />
             </div>
@@ -116,7 +116,7 @@ export function AdminLoginView() {
 
         <div className="mt-5 rounded-xl bg-[#F5F4F1] px-3.5 py-3 text-[12px] text-[#6B6F8A]">
           <span className="font-semibold text-[#15193B]">Admin access:</span>{" "}
-          Sign in with your authorized <span className="font-medium text-[#15193B]">@centerpoint.ng</span> account.
+          Sign in with your authorized <span className="font-medium text-[#15193B]">@thecenterpointapp.com</span> account.
         </div>
       </div>
     </div>
