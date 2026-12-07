@@ -51,6 +51,33 @@ export function Footer() {
             <p className="text-[16px] font-normal text-[#C9CCE8]">
               Your money, at the centre.
             </p>
+            <address className="flex items-start gap-2 not-italic text-[14px] leading-[21px] text-[#A7A9C8]">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                className="mt-0.5 shrink-0 text-[#FF6B2C]"
+                aria-hidden="true"
+              >
+                <path
+                  d="M12 21C15.5 17.4 19 14.1764 19 10.2C19 6.22355 15.866 3 12 3C8.13401 3 5 6.22355 5 10.2C5 14.1764 8.5 17.4 12 21Z"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <circle
+                  cx="12"
+                  cy="10"
+                  r="2.5"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                />
+              </svg>
+              <span>No 7 Sea Royal Estate, Orozo, Abuja</span>
+            </address>
             {/* Social / Contact Icons */}
             <div className="flex items-center gap-2.5 pt-2">
               <a
@@ -227,7 +254,7 @@ export function Footer() {
             2026 Center Point. All rights reserved.
           </p>
           <p className="shrink-0 text-[12px] font-medium text-[#8A8EB0]">
-            Lagos, Nigeria · hello@centerpoint.ng
+            Abuja, Nigeria · hello@thecenterpointapp.com
           </p>
         </div>
       </div>
