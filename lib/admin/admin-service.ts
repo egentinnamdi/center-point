@@ -1,4 +1,6 @@
 import type {
+  AdminCustomerUser,
+  AdminCustomerUserCounts,
   AdminKpis,
   AdminProfile,
   AdminSupportConversation,
@@ -51,6 +53,10 @@ export const adminApiEndpoints = {
   team: "/v1/admin/team",
   teamMemberStatus: (id: string) =>
     `/v1/admin/team/${encodeURIComponent(id)}/status`,
+  teamMemberDelete: (id: string) =>
+    `/v1/admin/team/${encodeURIComponent(id)}`,
+  users: "/v1/admin/users",
+  userDelete: (id: string) => `/v1/admin/users/${encodeURIComponent(id)}`,
 } as const
 
 export function getStoredAdminToken(): string | null {
@@ -90,7 +96,7 @@ export class AdminApiError extends Error {
 async function apiRequest<T>(
   path: string,
   options: {
-    method?: "GET" | "POST" | "PUT" | "PATCH"
+    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
     body?: Record<string, unknown>
     auth?: boolean
   } = {}
@@ -365,4 +371,37 @@ export async function toggleAdminTeamMemberStatus(payload: {
     adminApiEndpoints.teamMemberStatus(payload.id),
     { method: "PATCH", body: { isActive: payload.isActive } }
   )
+}
+
+export async function deleteAdminTeamMember(
+  id: string
+): Promise<{ deletedAdminId: string; email: string }> {
+  return apiRequest<{ deletedAdminId: string; email: string }>(
+    adminApiEndpoints.teamMemberDelete(id),
+    { method: "DELETE" }
+  )
+}
+
+export async function fetchAdminUsers(): Promise<{
+  users: AdminCustomerUser[]
+  counts: AdminCustomerUserCounts
+}> {
+  return apiRequest<{
+    users: AdminCustomerUser[]
+    counts: AdminCustomerUserCounts
+  }>(adminApiEndpoints.users)
+}
+
+export async function deleteAdminUser(id: string): Promise<{
+  deletedUserId: string
+  fullName: string
+  phoneE164: string
+  email: string | null
+}> {
+  return apiRequest<{
+    deletedUserId: string
+    fullName: string
+    phoneE164: string
+    email: string | null
+  }>(adminApiEndpoints.userDelete(id), { method: "DELETE" })
 }

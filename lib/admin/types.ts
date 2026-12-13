@@ -207,3 +207,32 @@ export interface AdminSupportConversation {
   kycStatus: string
   assignedAdminName: string | null
 }
+
+export interface AdminCustomerUser {
+  id: string
+  fullName: string
+  initials: string
+  phoneE164: string
+  email: string | null
+  username: string | null
+  accountType: "individual" | "business"
+  kycStatus: string
+  tier: number
+  onboardingStep: string
+  onboardingCompleted: boolean
+  isActive: boolean
+  accountNumber: string | null
+  balanceKobo: number
+  balanceFormatted: string
+  pndActive: boolean
+  accountStatus: string | null
+  lastLoginAt: string | null
+  createdAt: string
+}
+
+export interface AdminCustomerUserCounts {
+  total: number
+  individuals: number
+  businesses: number
+  verified: number
+}

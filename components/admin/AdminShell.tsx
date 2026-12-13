@@ -69,6 +69,12 @@ function getHeaderMeta(pathname: string): {
       title: "Support chat",
     }
   }
+  if (pathname.startsWith("/admin/users")) {
+    return {
+      breadcrumb: "Operations",
+      title: "Customer users",
+    }
+  }
   if (pathname.startsWith("/admin/settings")) {
     return {
       breadcrumb: "Administration",
@@ -139,9 +145,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     },
     {
       label: "Customers",
-      href: "/admin/verifications?tab=individuals",
+      href: "/admin/users",
       icon: Users,
-      match: () => false,
+      match: (p) => p.startsWith("/admin/users"),
     },
     {
       label: "Businesses",

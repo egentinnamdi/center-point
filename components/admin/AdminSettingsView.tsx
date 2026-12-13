@@ -8,6 +8,7 @@ import {
   Lock,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   Unlock,
   UserPlus,
   Users,
@@ -15,6 +16,7 @@ import {
 import {
   AdminApiError,
   createAdminTeamMember,
+  deleteAdminTeamMember,
   fetchAdminTeam,
   fetchPlatformSettings,
   toggleAdminTeamMemberStatus as setAdminTeamMemberStatus,
@@ -201,6 +203,29 @@ export function AdminSettingsView() {
         err instanceof AdminApiError
           ? err.message
           : "Could not update admin status."
+      )
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  const handleDeleteAdmin = async (member: AdminProfile) => {
+    if (!isHigherAdmin) return
+    const confirmed = window.confirm(
+      `Permanently delete admin account "${member.fullName}" (${member.email})? This cannot be undone.`
+    )
+    if (!confirmed) return
+    setBusyKey(`delete_team_${member.id}`)
+    try {
+      await deleteAdminTeamMember(member.id)
+      setTeam((prev) => prev.filter((m) => m.id !== member.id))
+      showToast(`Deleted admin account ${member.email}.`)
+      void refreshAll()
+    } catch (err) {
+      showToast(
+        err instanceof AdminApiError
+          ? err.message
+          : "Could not delete admin account."
       )
     } finally {
       setBusyKey(null)
@@ -511,14 +536,26 @@ export function AdminSettingsView() {
                   {member.role === "super_admin" ? "Higher Admin" : "Normal Admin"}
                 </span>
                 {isHigherAdmin && member.id !== admin?.id ? (
-                  <button
-                    type="button"
-                    disabled={busyKey === `team_${member.id}`}
-                    onClick={() => void handleToggleAdminStatus(member)}
-                    className="rounded-lg border border-[#E4E4EA] px-3 py-1 text-[12px] font-medium text-[#15193B] hover:bg-[#F5F4F1]"
-                  >
-                    {member.isActive === false ? "Reactivate" : "Disable"}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busyKey === `team_${member.id}`}
+                      onClick={() => void handleToggleAdminStatus(member)}
+                      className="rounded-lg border border-[#E4E4EA] px-3 py-1 text-[12px] font-medium text-[#15193B] hover:bg-[#F5F4F1]"
+                    >
+                      {member.isActive === false ? "Reactivate" : "Disable"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyKey === `delete_team_${member.id}`}
+                      onClick={() => void handleDeleteAdmin(member)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#E5484D]/30 px-2.5 py-1 text-[12px] font-medium text-[#E5484D] hover:bg-[#FFF5F5] disabled:opacity-50"
+                      title="Delete admin account"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete
+                    </button>
+                  </div>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-[12px] text-[#12A150]">
                     <CheckCircle2 className="h-3.5 w-3.5" /> Active
