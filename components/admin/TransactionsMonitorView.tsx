@@ -28,6 +28,7 @@ export function TransactionsMonitorView({
   initialFilter?: TxFilter
 }) {
   const {
+    admin,
     kpis,
     transactions,
     loading,
@@ -37,6 +38,10 @@ export function TransactionsMonitorView({
     flagOrFreezeTransaction,
     exportTransactionsCsv,
   } = useAdminStore()
+
+  const isHigherAdmin = Boolean(
+    admin?.isHigherAdmin || admin?.role === "super_admin"
+  )
 
   const [filter, setFilter] = useState<TxFilter>(initialFilter)
   const [selectedTx, setSelectedTx] = useState<AdminTransactionItem | null>(
@@ -313,6 +318,19 @@ export function TransactionsMonitorView({
               </div>
             </div>
 
+            {selectedTx.requiresHigherAdmin ? (
+              <div className="mt-3 rounded-xl border border-[#F5A524]/30 bg-[#FFF8EB] px-3.5 py-2.5 text-[12px] leading-5 text-[#9A5B00]">
+                <strong>Higher Admin Payout Approval:</strong> Customer wallet
+                was debited and shown as Approved. Releasing dispatches the
+                external payout; reversing refunds the customer.
+                {!isHigherAdmin ? (
+                  <span className="mt-1 block font-medium text-[#E5484D]">
+                    Only a Higher Admin can release this payout.
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+
             {selectedTx.status === "Held" ? (
               <div className="mt-5 flex items-center gap-2.5">
                 <button
@@ -334,7 +352,10 @@ export function TransactionsMonitorView({
                 </button>
                 <button
                   type="button"
-                  disabled={mutating}
+                  disabled={
+                    mutating ||
+                    (Boolean(selectedTx.requiresHigherAdmin) && !isHigherAdmin)
+                  }
                   onClick={async () => {
                     setMutating(true)
                     try {
@@ -344,9 +365,11 @@ export function TransactionsMonitorView({
                       setMutating(false)
                     }
                   }}
-                  className="inline-flex h-11 flex-1 items-center justify-center rounded-xl bg-[#12A150] text-[14px] font-medium text-white hover:bg-[#0f8b44] disabled:opacity-60"
+                  className="inline-flex h-11 flex-1 items-center justify-center rounded-xl bg-[#12A150] text-[14px] font-medium text-white hover:bg-[#0f8b44] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Release hold
+                  {selectedTx.requiresHigherAdmin
+                    ? "Approve & release"
+                    : "Release hold"}
                 </button>
               </div>
             ) : (

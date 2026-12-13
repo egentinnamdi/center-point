@@ -69,6 +69,12 @@ function getHeaderMeta(pathname: string): {
       title: "Support chat",
     }
   }
+  if (pathname.startsWith("/admin/settings")) {
+    return {
+      breadcrumb: "Administration",
+      title: "Platform controls & settings",
+    }
+  }
   return {
     breadcrumb: "Dashboard",
     title: "Overview",
@@ -184,9 +190,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     },
     {
       label: "Settings",
-      href: "#settings",
+      href: "/admin/settings",
       icon: Settings,
-      match: () => false,
+      match: (p) => p.startsWith("/admin/settings"),
     },
   ]
 

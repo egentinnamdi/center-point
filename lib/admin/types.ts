@@ -19,7 +19,20 @@ export interface AdminProfile {
   initials: string
   role: "compliance_officer" | "mlro" | "super_admin"
   roleLabel: string
+  isHigherAdmin?: boolean
+  isActive?: boolean
   lastLoginAt?: string | null
+}
+
+export interface PlatformSettings {
+  appLocked: boolean
+  appLockMessage: string
+  appLockedAt: string | null
+  payoutTransferFeeKobo: number
+  payoutTransferFeeNaira: number
+  generalTransferLimitKobo: number
+  generalTransferLimitNaira: number
+  updatedAt: string
 }
 
 export interface AdminKpis {
@@ -142,6 +155,7 @@ export interface AdminTransactionItem {
   timeLabel: string
   createdIso?: string
   isFlagged: boolean
+  requiresHigherAdmin?: boolean
 }
 
 export interface VolumeBarPoint {

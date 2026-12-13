@@ -6,6 +6,7 @@ import type {
   AdminVerificationCounts,
   AuditLogEntry,
   DecisionAction,
+  PlatformSettings,
   SupportConversationStatus,
   SupportMessageItem,
   VerificationApplication,
@@ -43,6 +44,13 @@ export const adminApiEndpoints = {
     `/v1/admin/support/conversations/${encodeURIComponent(id)}/messages`,
   supportConversationStatus: (id: string) =>
     `/v1/admin/support/conversations/${encodeURIComponent(id)}/status`,
+  settings: "/v1/admin/settings",
+  settingsAppLock: "/v1/admin/settings/app-lock",
+  settingsTransferFee: "/v1/admin/settings/transfer-fee",
+  settingsTransferLimit: "/v1/admin/settings/transfer-limit",
+  team: "/v1/admin/team",
+  teamMemberStatus: (id: string) =>
+    `/v1/admin/team/${encodeURIComponent(id)}/status`,
 } as const
 
 export function getStoredAdminToken(): string | null {
@@ -82,7 +90,7 @@ export class AdminApiError extends Error {
 async function apiRequest<T>(
   path: string,
   options: {
-    method?: "GET" | "POST"
+    method?: "GET" | "POST" | "PUT" | "PATCH"
     body?: Record<string, unknown>
     auth?: boolean
   } = {}
@@ -297,4 +305,64 @@ export async function updateSupportConversationStatus(payload: {
     method: "POST",
     body: { status: payload.status },
   })
+}
+
+export async function fetchPlatformSettings(): Promise<{
+  settings: PlatformSettings
+}> {
+  return apiRequest<{ settings: PlatformSettings }>(adminApiEndpoints.settings)
+}
+
+export async function updateAppLockSetting(payload: {
+  locked: boolean
+  message?: string
+}): Promise<{ settings: PlatformSettings }> {
+  return apiRequest<{ settings: PlatformSettings }>(
+    adminApiEndpoints.settingsAppLock,
+    { method: "PUT", body: payload }
+  )
+}
+
+export async function updatePayoutFeeSetting(payload: {
+  feeNaira: number
+}): Promise<{ settings: PlatformSettings }> {
+  return apiRequest<{ settings: PlatformSettings }>(
+    adminApiEndpoints.settingsTransferFee,
+    { method: "PUT", body: payload }
+  )
+}
+
+export async function updateTransferLimitSetting(payload: {
+  limitNaira: number
+}): Promise<{ settings: PlatformSettings }> {
+  return apiRequest<{ settings: PlatformSettings }>(
+    adminApiEndpoints.settingsTransferLimit,
+    { method: "PUT", body: payload }
+  )
+}
+
+export async function fetchAdminTeam(): Promise<{ admins: AdminProfile[] }> {
+  return apiRequest<{ admins: AdminProfile[] }>(adminApiEndpoints.team)
+}
+
+export async function createAdminTeamMember(payload: {
+  email: string
+  fullName: string
+  password: string
+  role: "compliance_officer" | "mlro" | "super_admin"
+}): Promise<{ admin: AdminProfile }> {
+  return apiRequest<{ admin: AdminProfile }>(adminApiEndpoints.team, {
+    method: "POST",
+    body: payload,
+  })
+}
+
+export async function toggleAdminTeamMemberStatus(payload: {
+  id: string
+  isActive: boolean
+}): Promise<{ admin: AdminProfile }> {
+  return apiRequest<{ admin: AdminProfile }>(
+    adminApiEndpoints.teamMemberStatus(payload.id),
+    { method: "PATCH", body: { isActive: payload.isActive } }
+  )
 }
